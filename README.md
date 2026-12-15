@@ -16,12 +16,16 @@ This tool is designed to fetch and validate Iranian HTTP proxies specifically fo
 ### 🛠 Installation & Usage
 1. **Prerequisites:** Ensure the `requests` library is installed:
    ```bash
-   pip install requests
+   pip install -r requirements.txt
    ```
 2. **Execution:** Run the script using Python:
    ```bash
    python3 proxy_checker.py
    ```
+   Options: `--target <url>`, `--output <file>`, `--timeout <seconds>`,
+   `--workers <n>` (see `--help`). Exit code is 0 when at least one working
+   proxy is found, 1 when none is; the output file is rewritten on every
+   run, so it never holds stale results from a previous run.
 3. **Results:** Monitor the terminal for real-time status and check the generated text file for the final list.
 
 ---
@@ -41,7 +45,7 @@ This tool is designed to fetch and validate Iranian HTTP proxies specifically fo
 ### ⚙️ پیش‌نیازها و نحوه اجرا
 ۱. **نصب کتابخانه‌ها:** ابتدا کتابخانه `requests` را نصب نمایید:
    ```bash
-   pip install requests
+   pip install -r requirements.txt
    ```
 ۲. **اجرا:** اسکریپت را از طریق مفسر پایتون اجرا کنید:
    ```bash

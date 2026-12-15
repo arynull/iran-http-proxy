@@ -1,8 +1,10 @@
-import requests
+import argparse
 import concurrent.futures
 import logging
-import time
+import sys
 from typing import List, Optional, Set
+
+import requests
 
 # --- Configuration ---
 API_URLS = [
@@ -31,9 +33,19 @@ logging.basicConfig(
 logger = logging.getLogger("ProxyChecker")
 
 class ProxyScraper:
-    def __init__(self, api_urls: List[str], timeout: int = 20):
+    def __init__(
+        self,
+        api_urls: List[str],
+        timeout: int = TIMEOUT,
+        target_url: str = TARGET_URL,
+        output_path: str = "working_proxies.txt",
+        max_workers: int = MAX_WORKERS,
+    ):
         self.api_urls = api_urls
         self.timeout = timeout
+        self.target_url = target_url
+        self.output_path = output_path
+        self.max_workers = max_workers
 
     def fetch_proxies(self) -> List[str]:
         """Fetches the list of proxies from multiple API URLs and deduplicates them."""
@@ -94,13 +106,19 @@ class ProxyScraper:
             
         return False
 
-    def run(self):
-        """Main execution flow."""
+    def _save(self, proxies: List[str]) -> None:
+        with open(self.output_path, "w") as f:
+            for proxy in proxies:
+                f.write(proxy + "\n")
+
+    def run(self) -> int:
+        """Main execution flow. Returns 0 if a working proxy was found."""
         proxies = self.fetch_proxies()
-        
+
         if not proxies:
             logger.warning("No proxies found to check.")
-            return
+            self._save([])
+            return 1
 
         # --- Phase 1: General Health Check ---
         logger.info("-" * 50)
@@ -108,7 +126,7 @@ class ProxyScraper:
         logger.info("-" * 50)
 
         alive_proxies = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
             future_to_proxy = {executor.submit(self.check_connectivity, p, GLOBAL_CHECK_URL): p for p in proxies}
             
             for future in concurrent.futures.as_completed(future_to_proxy):
@@ -121,16 +139,17 @@ class ProxyScraper:
         
         if not alive_proxies:
             logger.warning("No alive proxies found. Exiting.")
-            return
+            self._save([])
+            return 1
 
         # --- Phase 2: Target Specific Check ---
         logger.info("-" * 50)
-        logger.info(f"PHASE 2: Checking access to {TARGET_URL}...")
+        logger.info(f"PHASE 2: Checking access to {self.target_url}...")
         logger.info("-" * 50)
 
         final_working_proxies = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            future_to_proxy = {executor.submit(self.check_connectivity, p, TARGET_URL): p for p in alive_proxies}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+            future_to_proxy = {executor.submit(self.check_connectivity, p, self.target_url): p for p in alive_proxies}
             
             for future in concurrent.futures.as_completed(future_to_proxy):
                 proxy = future_to_proxy[future]
@@ -144,16 +163,42 @@ class ProxyScraper:
 
         # --- Summary ---
         logger.info("-" * 50)
-        logger.info(f"Final Report: Found {len(final_working_proxies)} proxies that open {TARGET_URL}.")
-        
+        logger.info(f"Final Report: Found {len(final_working_proxies)} proxies that open {self.target_url}.")
+
+        self._save(final_working_proxies)
         if final_working_proxies:
-            with open("working_proxies.txt", "w") as f:
-                for p in final_working_proxies:
-                    f.write(p + "\n")
-            logger.info("Saved final working proxies to 'working_proxies.txt'.")
-        else:
-            logger.info("No proxies could open the target site.")
+            logger.info(f"Saved final working proxies to '{self.output_path}'.")
+            return 0
+        logger.info("No proxies could open the target site.")
+        return 1
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Fetch Iranian HTTP proxies and keep the ones that open the target site."
+    )
+    parser.add_argument("--target", default=TARGET_URL, help=f"target URL to test (default: {TARGET_URL})")
+    parser.add_argument("--output", default="working_proxies.txt", help="file to write working proxies to (default: working_proxies.txt)")
+    parser.add_argument("--timeout", type=_positive_int, default=TIMEOUT, help=f"network timeout in seconds (default: {TIMEOUT})")
+    parser.add_argument("--workers", type=_positive_int, default=MAX_WORKERS, help=f"concurrent checks (default: {MAX_WORKERS})")
+    args = parser.parse_args(argv)
+
+    scraper = ProxyScraper(
+        API_URLS,
+        timeout=args.timeout,
+        target_url=args.target,
+        output_path=args.output,
+        max_workers=args.workers,
+    )
+    return scraper.run()
+
 
 if __name__ == "__main__":
-    scraper = ProxyScraper(API_URLS, timeout=TIMEOUT)
-    scraper.run()
+    sys.exit(main())
